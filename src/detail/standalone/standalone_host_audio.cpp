@@ -663,22 +663,18 @@ void StandaloneHost::startAudioThreadOnImpl(const std::string &inputDevice, uint
   currentOutputChannels = 0;
   currentStream = {};
 
-  audioInputDevice = inputDevice;
-  audioInputUsed = useInput;
-  audioOutputDevice = outputDevice;
-  audioOutputUsed = useOutput;
-
   // A plugin without audio inputs has nothing to take from a capture device, and
   // opening one anyway can fail the whole stream: Windows refuses every capture
   // endpoint while microphone access is off, a line input included. The call sites
   // gate on numAudioInputs, but not all of them (the Windows frontend's own start
   // does not), so it is enforced here, where every stream is opened, and before
   // the input device is asked for anything below.
-  if (useInput && numAudioInputs == 0)
-  {
-    useInput = false;
-    audioInputUsed = false;
-  }
+  if (numAudioInputs == 0) useInput = false;
+
+  audioInputDevice = inputDevice;
+  audioInputUsed = useInput;
+  audioOutputDevice = outputDevice;
+  audioOutputUsed = useOutput;
 
   // a device listed without its channels and rates (an ASIO driver) is asked for them
   // first: what follows is made of them. one that cannot be is an error, not a fallback
