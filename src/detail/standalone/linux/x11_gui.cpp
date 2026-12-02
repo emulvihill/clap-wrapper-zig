@@ -272,9 +272,7 @@ void X11Gui::setPlugin(std::shared_ptr<Clap::Plugin> p)
       static_cast<unsigned>(pluginHeight + stripShown()), 0, theme.strip, theme.strip);
   XStoreName(display, window, plugin->_plugin->desc->name);
 
-  // WM_CLASS is how a taskbar ties an X11 window (XWayland's included) to its desktop
-  // entry and icon; with none, KDE and GNOME show a generic icon. both fields carry the
-  // plugin id, which is what a desktop entry named for it, or its StartupWMClass, matches
+  // taskbars match the window to its desktop entry (and icon) by WM_CLASS
   if (auto *classHint = XAllocClassHint())
   {
     std::string wmClass{plugin->_plugin->desc->id};
