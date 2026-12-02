@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <string.h>
 #include <cstdint>
+#include <string>
 #include <algorithm>
 
 #include "x11_gui.h"
@@ -263,6 +264,18 @@ void X11Gui::setPlugin(std::shared_ptr<Clap::Plugin> p)
       display, RootWindow(display, s), 10, 10, static_cast<unsigned>(widthFor(pluginWidth)),
       static_cast<unsigned>(pluginHeight + stripShown()), 0, theme.strip, theme.strip);
   XStoreName(display, window, plugin->_plugin->desc->name);
+
+  // WM_CLASS is how a taskbar ties an X11 window (XWayland's included) to its desktop
+  // entry and icon; with none, KDE and GNOME show a generic icon. both fields carry the
+  // plugin id, which is what a desktop entry named for it, or its StartupWMClass, matches
+  if (auto *classHint = XAllocClassHint())
+  {
+    std::string wmClass{plugin->_plugin->desc->id};
+    classHint->res_name = wmClass.data();
+    classHint->res_class = wmClass.data();
+    XSetClassHint(display, window, classHint);
+    XFree(classHint);
+  }
   XSelectInput(display, window,
                StructureNotifyMask | ExposureMask | ButtonPressMask | ButtonReleaseMask |
                    PointerMotionMask | LeaveWindowMask);
