@@ -165,6 +165,11 @@ void X11Gui::runloop()
 
         if (tfd != fdToTimerId.end())
         {
+          // a timerfd stays readable until its expiration count is read, so the
+          // level-triggered epoll_wait above would return at once on every turn
+          uint64_t expirations;
+          ssize_t drained = read(fd, &expirations, sizeof(expirations));
+          (void)drained;
           if (plugin->_ext._timer)
           {
             plugin->_ext._timer->on_timer(plugin->_plugin, tfd->second);
