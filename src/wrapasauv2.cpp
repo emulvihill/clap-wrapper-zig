@@ -663,17 +663,21 @@ void WrapAsAUV2::setupParameters(const clap_plugin_t *plugin, const clap_plugin_
 OSStatus WrapAsAUV2::GetParameterList(AudioUnitScope inScope, AudioUnitParameterID *outParameterList,
                                       UInt32 &outNumParameters)
 {
-  if (inScope != kAudioUnitScope_Global || !_paramOrderingProvided)
+  // Under the tree's lock: a host may enumerate on its own thread while
+  // setupParameters() rebuilds the list (a state restore's rescan, say).
   {
-    return AUBase::GetParameterList(inScope, outParameterList, outNumParameters);
+    std::lock_guard<std::mutex> guard(_paramTreeMutex);
+    if (inScope == kAudioUnitScope_Global && _paramOrderingProvided)
+    {
+      outNumParameters = static_cast<UInt32>(_orderedParameterList.size());
+      if (outParameterList)
+      {
+        for (UInt32 i = 0; i < outNumParameters; ++i) outParameterList[i] = _orderedParameterList[i];
+      }
+      return noErr;
+    }
   }
-
-  outNumParameters = static_cast<UInt32>(_orderedParameterList.size());
-  if (outParameterList)
-  {
-    for (UInt32 i = 0; i < outNumParameters; ++i) outParameterList[i] = _orderedParameterList[i];
-  }
-  return noErr;
+  return AUBase::GetParameterList(inScope, outParameterList, outNumParameters);
 }
 
 void WrapAsAUV2::param_rescan(clap_param_rescan_flags flags)
@@ -2495,6 +2499,7 @@ OSStatus WrapAsAUV2::RestoreState(CFPropertyListRef plist)
 
       chunk.setData(streamData, numBytes);
       _plugin->_ext._state->load(_plugin->_plugin, chunk);
+      syncParameterValuesAfterLoad();
     }
     return noErr;
   }
@@ -2512,9 +2517,56 @@ OSStatus WrapAsAUV2::RestoreState(CFPropertyListRef plist)
       Clap::StateMemento chunk;
       chunk.setData(pData, lLen);
       _plugin->_ext._state->load(_plugin->_plugin, chunk);
+      syncParameterValuesAfterLoad();
     }
   }
   return noErr;
+}
+
+// A restored state moves the plugin's parameters, but GetParameter answers
+// from AUBase's own copy of each value, which nothing has updated: until the
+// host moved a parameter itself it read the values from before the restore
+// (REAPER, a project's AU track state: every restored value read back as the
+// one set before it). Read them back from the plugin and tell the listeners,
+// as ClapAsVst3::setState does with syncParameterValuesFromClap: only the
+// values that moved are written and announced, since a host may take its time
+// over each change (see param_rescan). It runs whatever load() returned: a
+// load that fails part-way may still have moved parameters, and this only
+// reads the plugin. A plugin that rescanned from inside load() has already
+// stored its values, so this pass then finds nothing to announce.
+void WrapAsAUV2::syncParameterValuesAfterLoad()
+{
+  auto *p = _plugin->_ext._params;
+  if (!p) return;
+  std::vector<AudioUnitParameterID> ids;
+  {
+    std::lock_guard<std::mutex> guard(_paramTreeMutex);
+    ids = _orderedParameterList;
+  }
+  const bool wasBypassed = _isBypassed;
+  for (auto id : ids)
+  {
+    // A parameter a rescan added while the unit was initialized is in the list
+    // but not in the element (AUElement::SetParameter skips an unknown id
+    // then), and GetParameter would throw for it.
+    if (!Globals()->HasParameterID(id)) continue;
+    double value;
+    if (!p->get_value(_plugin->_plugin, id, &value)) continue;
+    if (Globals()->GetParameter(id) == static_cast<AudioUnitParameterValue>(value)) continue;
+    Globals()->SetParameter(id, value);
+    // The midpoint, as setupParameters() and noteBypassParameterValue() test it.
+    if (id == _bypassParamID) _isBypassed = value >= 0.5;
+
+    AudioUnitEvent myEvent;
+    myEvent.mEventType = kAudioUnitEvent_ParameterValueChange;
+    myEvent.mArgument.mParameter.mAudioUnit = GetComponentInstance();
+    myEvent.mArgument.mParameter.mParameterID = id;
+    myEvent.mArgument.mParameter.mScope = kAudioUnitScope_Global;
+    myEvent.mArgument.mParameter.mElement = 0;
+    AUEventListenerNotify(NULL, NULL, &myEvent);
+  }
+  if (_isBypassed != wasBypassed)
+    PropertyChanged(kAudioUnitProperty_BypassEffect, kAudioUnitScope_Global, 0);
 }
 
 bool WrapAsAUV2::isEffectFacade()

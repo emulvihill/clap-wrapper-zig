@@ -592,6 +592,7 @@ class WrapAsAUV2 : public ausdk::AUBase,
 
   OSStatus SaveState(CFPropertyListRef *ptPList) override;
   OSStatus RestoreState(CFPropertyListRef plist) override;
+  void syncParameterValuesAfterLoad();
 
   /// Clears host render caches, pending notes, and the active CLAP processor.
   OSStatus Reset(AudioUnitScope scope, AudioUnitElement element) override;
