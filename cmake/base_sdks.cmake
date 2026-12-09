@@ -103,7 +103,7 @@ function(guarantee_vst3sdk)
         CPMAddPackage(
                 NAME "vst3sdk"
                 GITHUB_REPOSITORY "steinbergmedia/vst3sdk"
-                GIT_TAG "v3.8.0_build_66"
+                GIT_TAG "v3.8.1_build_84"
                 # GIT_TAG "v3.7.6_build_18"
                 EXCLUDE_FROM_ALL TRUE
                 DOWNLOAD_ONLY TRUE
