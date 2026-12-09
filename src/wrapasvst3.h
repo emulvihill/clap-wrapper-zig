@@ -317,7 +317,7 @@ class ClapAsVst3 : public Steinberg::Vst::SingleComponentEffect,
   //}
 
   DEF_INTERFACE(INoteExpressionController)
-  // tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override;
+  // tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override;
   END_DEFINE_INTERFACES(SingleComponentEffect)
   REFCOUNT_METHODS(SingleComponentEffect);
 

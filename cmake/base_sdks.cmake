@@ -125,6 +125,11 @@ function(guarantee_vst3sdk)
     string(STRIP ${SDKVERSION} SDKVERSION)
     string(REPLACE "VERSION " "" SDKVERSION ${SDKVERSION})
     message(STATUS "clap-wrapper: VST3 version: ${SDKVERSION}; VST3 Root ${VST3_SDK_ROOT}")
+    # ClapAsVst3's DEFINE_INTERFACES block compares against _iid, the name 3.8.1
+    # gave queryInterface's parameter; an older SDK fails there with no hint.
+    if(SDKVERSION VERSION_LESS 3.8.1)
+        message(FATAL_ERROR "clap-wrapper needs VST3 SDK 3.8.1 or later; ${VST3_SDK_ROOT} is ${SDKVERSION}")
+    endif()
 
     add_library(base-sdk-vst3 STATIC)
     file(GLOB VST3_GLOB
