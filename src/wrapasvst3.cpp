@@ -1,3 +1,6 @@
+// fstring.h calls std::numeric_limits<int32>::max () since VST3 SDK 3.8.1;
+// windows.h, reached through wrapasvst3.h, would expand max as a macro.
+#define NOMINMAX 1
 #include "wrapasvst3.h"
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/base/ustring.h>
