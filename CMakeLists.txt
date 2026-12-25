@@ -85,6 +85,9 @@
 #                                 the plugin (Audio/MIDI settings button, audio status); the
 #                                 plugin opens the settings itself. Defaults to ON; OFF shows
 #                                 the strip. A plugin without a gui always has it
+# CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE  The macOS standalone's menu bar and window
+#                                 made in code in place of MainMenu.xib, so the build needs
+#                                 no ibtool and no full Xcode. Defaults to OFF
 
 
 cmake_minimum_required(VERSION 3.21)

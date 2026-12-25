@@ -29,6 +29,14 @@ option(CLAP_WRAPPER_STANDALONE_X11_HIDE_STRIP
        "Standalone on Linux: no strip above the plugin (the Audio/MIDI settings button and the audio's status)"
        ON)
 
+# On macOS the standalone's menu bar, window and app delegate come from MainMenu.xib, which
+# ibtool compiles, and ibtool comes only with the full Xcode. This switch makes the same ones
+# in code (macos/MainMenu.mm), so that the Command Line Tools are enough. Not for the AUv3
+# host app, which needs the full Xcode anyway.
+option(CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE
+       "Standalone on macOS: the menu bar and window made in code in place of MainMenu.xib, so no ibtool"
+       OFF)
+
 function(target_add_standalone_wrapper)
     set(oneValueArgs
             TARGET
@@ -319,9 +327,12 @@ function(target_add_standalone_wrapper)
     endif()
 
     if (APPLE)
-        set(MAIN_XIB "${CLAP_WRAPPER_CMAKE_CURRENT_SOURCE_DIR}/src/detail/standalone/macos/MainMenu.xib")
-        set(GEN_XIB "${CMAKE_BINARY_DIR}/generated_xib/${SA_TARGET}/MainMenu.xib")
-        configure_file(${MAIN_XIB} ${GEN_XIB})
+        set(GEN_XIB "")
+        if (NOT CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE)
+            set(MAIN_XIB "${CLAP_WRAPPER_CMAKE_CURRENT_SOURCE_DIR}/src/detail/standalone/macos/MainMenu.xib")
+            set(GEN_XIB "${CMAKE_BINARY_DIR}/generated_xib/${SA_TARGET}/MainMenu.xib")
+            configure_file(${MAIN_XIB} ${GEN_XIB})
+        endif()
 
         # the Info.plist template with the url schemes and the app category in it, one per
         # target as the xib. cmake fills in the template's ${} and @@ itself when it makes the
@@ -351,6 +362,13 @@ function(target_add_standalone_wrapper)
         file(READ "${MAIN_PLIST}" sa_plist)
         string(REPLACE "<!-- clap-wrapper: url types -->" "${sa_url_types}" sa_plist "${sa_plist}")
         string(REPLACE "<!-- clap-wrapper: app category -->" "${sa_app_category}" sa_plist "${sa_plist}")
+        if (CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE)
+            # an app that names a main nib it does not have quits at launch
+            string(REGEX REPLACE "[ \t]*<key>NSMainNibFile</key>[ \t\r\n]*<string>[^<]*</string>[ \t]*\r?\n" "" sa_plist "${sa_plist}")
+            if (sa_plist MATCHES "NSMainNibFile")
+                message(FATAL_ERROR "clap-wrapper: could not take NSMainNibFile out of ${MAIN_PLIST}")
+            endif()
+        endif()
         # written only when it changed, so that the bundle is not remade on every configure
         file(WRITE "${GEN_PLIST}.tmp" "${sa_plist}")
         configure_file("${GEN_PLIST}.tmp" "${GEN_PLIST}" COPYONLY)
@@ -362,7 +380,11 @@ function(target_add_standalone_wrapper)
                 ${CLAP_WRAPPER_CMAKE_CURRENT_SOURCE_DIR}/src/detail/standalone/macos/StandaloneFunctions.mm
                 ${GEN_XIB}
                 )
-
+        if (CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE)
+            target_sources(${SA_TARGET} PRIVATE
+                    "${CLAP_WRAPPER_CMAKE_CURRENT_SOURCE_DIR}/src/detail/standalone/macos/MainMenu.mm")
+            target_compile_definitions(${SA_TARGET} PRIVATE CLAP_WRAPPER_STANDALONE_MACOS_MENU_IN_CODE=1)
+        endif()
 
         set_target_properties(${SA_TARGET} PROPERTIES
                 BUNDLE TRUE
@@ -380,7 +402,7 @@ function(target_add_standalone_wrapper)
                 RESOURCE "${GEN_XIB}"
                 )
 
-        if (NOT ${CMAKE_GENERATOR} STREQUAL "Xcode")
+        if (GEN_XIB AND NOT ${CMAKE_GENERATOR} STREQUAL "Xcode")
             message(STATUS "cmake-wrapper: ejecting xib->nib rules manually for ${CMAKE_GENERATOR} on ${SA_TARGET}")
             find_program(IBTOOL ibtool REQUIRED)
             add_custom_command(TARGET ${SA_TARGET} PRE_BUILD
