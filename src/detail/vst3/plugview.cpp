@@ -12,12 +12,14 @@ DEF_CLASS_IID(Steinberg::IWaylandFrame)
 #endif
 
 WrappedView::WrappedView(const clap_plugin_t *plugin, const clap_plugin_gui_t *gui,
+                         std::recursive_mutex &mainThreadLock,
                          std::function<void()> onReleaseAdditionalReferences,
                          std::function<void(bool)> onDestroy, std::function<void()> onRunLoopChanged)
   : IPlugView()
   , FObject()
   , _plugin(plugin)
   , _extgui(gui)
+  , _mainThreadLock(mainThreadLock)
   , _onReleaseAdditionalReferences(onReleaseAdditionalReferences)
   , _onRunLoopChanged(onRunLoopChanged)
   , _onDestroy(onDestroy)
@@ -78,6 +80,10 @@ void WrappedView::ensure_ui(const char *api)
 void WrappedView::destroy_ui()
 {
   if (!_created) return;
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. Only the GUI teardown is guarded: _onDestroy wakes the
+  // helper, so drop_ui() calls it unlocked. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   releaseAdditionalReferences();
   if (_createOk)
   {
@@ -118,6 +124,9 @@ void WrappedView::releaseAdditionalReferences()
 
 tresult PLUGIN_API WrappedView::isPlatformTypeSupported(FIDString type)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   static struct vst3_and_clap_match_types_t
   {
     const char *VST3;
@@ -151,6 +160,9 @@ tresult PLUGIN_API WrappedView::isPlatformTypeSupported(FIDString type)
 
 tresult PLUGIN_API WrappedView::attached(void *parent, FIDString type)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   const char *api = platform_api();
   void *ptr = parent;
   bool wayland = false;
@@ -343,6 +355,9 @@ tresult PLUGIN_API WrappedView::onKeyUp(char16 /*key*/, int16 /*keyCode*/, int16
 
 tresult PLUGIN_API WrappedView::getSize(ViewRect *size)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   if (size && _reportCachedSize)
   {
     *size = _rect;
@@ -366,6 +381,9 @@ tresult PLUGIN_API WrappedView::getSize(ViewRect *size)
 
 tresult PLUGIN_API WrappedView::onSize(ViewRect *newSize)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   // TODO: discussion took place if this call should be ignored completely
   // since it seems not to match the CLAP UI scheme.
   // for now, it is left in and might be removed in the future.
@@ -448,12 +466,18 @@ tresult PLUGIN_API WrappedView::setFrame(IPlugFrame *frame)
 
 tresult PLUGIN_API WrappedView::canResize()
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   ensure_ui();
   return _extgui->can_resize(_plugin) ? kResultOk : kResultFalse;
 }
 
 tresult PLUGIN_API WrappedView::checkSizeConstraint(ViewRect *rect)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   ensure_ui();
   uint32_t w = rect->getWidth();
   uint32_t h = rect->getHeight();
@@ -487,6 +511,9 @@ bool WrappedView::request_resize(uint32_t width, uint32_t height)
 }
 tresult PLUGIN_API WrappedView::setContentScaleFactor(IPlugViewContentScaleSupport::ScaleFactor factor)
 {
+  // [main-thread] -- must not run while the Linux helper thread is inside this
+  // plug-in's idle. \see _mainThreadLock
+  std::lock_guard<std::recursive_mutex> mainThreadGuard(_mainThreadLock);
   ensure_ui();
   if (_extgui->set_scale(_plugin, factor))
   {
