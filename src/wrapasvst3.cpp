@@ -22,6 +22,7 @@
 #include "detail/vst3/process.h"
 #include "detail/vst3/parameter.h"
 #include "detail/vst3/channelmap.h"
+#include "detail/vst3/runloop_fd.h"
 #include "detail/clap/fsutil.h"
 #include <cstring>
 #include <locale>
@@ -152,6 +153,13 @@ tresult PLUGIN_API ClapAsVst3::initialize(FUnknown *context)
   // IPluginBase::initialize documents the context as mandatory, but a host that passes
   // null should not take the plugin down with it
   if (context) context->queryInterface(Vst::IHostApplication::iid, (void **)&vst3HostApplication);
+#if CLAP_WRAPPER_VST3_WAYLAND
+  if (auto *wlhost =
+          WrappedView::acquireWaylandHost(getVst3FactoryHostContext(), vst3HostApplication))
+  {
+    vst3WaylandHost = owned(wlhost);
+  }
+#endif
   if (result == kResultOk)
   {
     if (!_plugin)
@@ -173,6 +181,11 @@ tresult PLUGIN_API ClapAsVst3::initialize(FUnknown *context)
 tresult PLUGIN_API ClapAsVst3::terminate()
 {
   vst3HostApplication.reset();
+#if CLAP_WRAPPER_VST3_WAYLAND
+  // Acquired from IHostApplication in initialize(); it must not outlive the
+  // host context that created it.
+  vst3WaylandHost.reset();
+#endif
 
   // Before anything else: the index lives in a module-wide cache and its
   // crawl thread holds our callback. Leaving it registered past here would let
@@ -744,6 +757,9 @@ IPlugView *PLUGIN_API ClapAsVst3::createView(FIDString /*name*/)
             (void)this;  // silence warning on non-linux
 #endif
           });
+#if CLAP_WRAPPER_VST3_WAYLAND
+      _wrappedview->setWaylandHost(vst3WaylandHost.get());
+#endif
     }
     return _wrappedview;
   }
@@ -1829,6 +1845,16 @@ bool ClapAsVst3::gui_can_resize()
   return (componentHandler2 != nullptr);
 }
 
+const void *ClapAsVst3::host_extension(const char *extension)
+{
+#if CLAP_WRAPPER_VST3_WAYLAND
+  return WrappedView::waylandHostExtension(vst3WaylandHost.get(), extension);
+#else
+  (void)extension;
+  return nullptr;
+#endif
+}
+
 bool ClapAsVst3::gui_request_resize(uint32_t width, uint32_t height)
 {
   // UIs with 65kx65k resolution are not supported
@@ -2369,7 +2395,9 @@ struct FDHandler : Steinberg::Linux::IEventHandler, public Steinberg::FObject
   }
   void PLUGIN_API onFDIsSet(Steinberg::Linux::FileDescriptor) override
   {
-    _parent->firePosixFDIsSet(_fd, _flags);
+    // Readiness only -- the run loop never reports failure, so the
+    // registration's ERROR bit must not ride along (runloop_fd.h).
+    _parent->firePosixFDIsSet(_fd, clap_wrapper_runloop_fd_events(_flags));
   }
   DELEGATE_REFCOUNT(Steinberg::FObject)
   DEFINE_INTERFACES
